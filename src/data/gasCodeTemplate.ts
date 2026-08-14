@@ -1,4 +1,219 @@
-<!DOCTYPE html>
+export const CODE_GS_SCRIPT = `/**
+ * ==============================================================================
+ * LAMAN SESAWANG RASMI SEKOLAH KEBANGSAAN MERBAU PULAS (KBA5012)
+ * Backend Google Apps Script (Code.gs) + Google Sheets Auto-Setup
+ * ==============================================================================
+ * Username Admin : adminskmp
+ * Password Admin : 123456
+ * ==============================================================================
+ */
+
+// Global Sheet Tab Names Configuration
+var SHEETS_CONFIG = {
+  PROFIL: {
+    name: "Profil_Sekolah",
+    headers: ["Key", "Value"]
+  },
+  WARGA: {
+    name: "Warga_Sekolah",
+    headers: ["ID", "Nama", "Jawatan", "Kategori", "Gred", "Subjek/Tugas", "E-mel", "Telefon", "Foto_URL", "Susunan"]
+  },
+  BERITA: {
+    name: "Berita_Pengumuman",
+    headers: ["ID", "Tarikh", "Tajuk", "Kategori", "Ringkasan", "Kandungan", "Gambar_URL", "Penulis", "Sematkan"]
+  },
+  TAKWIM: {
+    name: "Takwim_Sekolah",
+    headers: ["ID", "Tajuk", "Tarikh_Mula", "Tarikh_Tamat", "Kategori", "Penerangan", "Lokasi", "Kumpulan_Sasaran"]
+  },
+  GALERI: {
+    name: "Galeri_Media",
+    headers: ["ID", "Tajuk", "Tarikh", "Kategori", "Jenis", "URL_Media", "Keterangan"]
+  },
+  ANUGERAH: {
+    name: "Pencapaian_Anugerah",
+    headers: ["ID", "Tajuk", "Penerima", "Peringkat", "Tahun", "Pencapaian", "Penerangan", "Gambar_URL"]
+  },
+  DOKUMEN: {
+    name: "Pusat_Muat_Turun",
+    headers: ["ID", "Tajuk", "Kategori", "Jenis_Fail", "Saiz_Fail", "Tarikh", "Bil_Muat_Turun", "URL_Muat_Turun"]
+  },
+  MAKLUM_BALAS: {
+    name: "Maklum_Balas",
+    headers: ["ID", "Tarikh_Terima", "Nama", "E-mel", "Telefon", "Kategori", "Subjek", "Mesej", "Status", "Catatan_Balasan"]
+  },
+  PIBG: {
+    name: "Info_PIBG",
+    headers: ["ID", "Jenis", "Tajuk", "Tarikh/Nama", "Jawatan/Penerangan", "Nombor_Telefon", "Catatan"]
+  }
+};
+
+/**
+ * Main Web App Entry Point
+ * Menjana dan menyemak kesemua Tab & Header Google Sheet secara AUTOMATIK setiap kali dipanggil
+ */
+function doGet(e) {
+  try {
+    // AUTOMATIK: Menyemak dan mencipta kesemua tab & header jika belum wujud
+    autoSetupDatabaseSheets();
+
+    var template = HtmlService.createTemplateFromFile('Index');
+    return template.evaluate()
+      .setTitle('SK Merbau Pulas | Laman Sesawang Rasmi')
+      .addMetaTag('viewport', 'width=device-width, initial-scale=1.0')
+      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  } catch (err) {
+    return HtmlService.createHtmlOutput("<h3 style='color:red;'>Ralat Sistem Apps Script: " + err.toString() + "</h3>");
+  }
+}
+
+/**
+ * Endpoint POST untuk Menerima Data Automatik dari Portal (Aduan / Maklum Balas / Kemaskini Data)
+ */
+function doPost(e) {
+  try {
+    autoSetupDatabaseSheets();
+    var contents = e && e.postData && e.postData.contents ? JSON.parse(e.postData.contents) : {};
+    var action = contents.action || "submitFeedback";
+    
+    if (action === "submitFeedback") {
+      var res = submitFeedback(contents.data || contents);
+      return ContentService.createTextOutput(JSON.stringify(res))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+    
+    return ContentService.createTextOutput(JSON.stringify({ success: true, message: "Data diterima!" }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService.createTextOutput(JSON.stringify({ success: false, error: err.toString() }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
+/**
+ * Fungsi Automatik untuk Menyemak dan Mencipta Tab & Header Google Sheet
+ */
+function autoSetupDatabaseSheets() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) return;
+
+  for (var key in SHEETS_CONFIG) {
+    var config = SHEETS_CONFIG[key];
+    var sheet = ss.getSheetByName(config.name);
+
+    if (!sheet) {
+      // Cipta tab baru jika belum wujud
+      sheet = ss.insertSheet(config.name);
+      // Tambah baris header pertama
+      sheet.getRange(1, 1, 1, config.headers.length).setValues([config.headers]);
+      
+      // Kemaskan format header
+      var headerRange = sheet.getRange(1, 1, 1, config.headers.length);
+      headerRange.setBackground("#1E3A8A")
+                 .setFontColor("#FFFFFF")
+                 .setFontWeight("bold")
+                 .setHorizontalAlignment("center");
+      sheet.setFrozenRows(1);
+
+      // Isi Data Asas laluan awal jika tab Profil Baru dicipta
+      if (config.name === "Profil_Sekolah") {
+        seedInitialProfileData(sheet);
+      }
+    }
+  }
+}
+
+/**
+ * Menyuntik data awal asas profil sekolah jika Google Sheet baru
+ */
+function seedInitialProfileData(sheet) {
+  var defaultProfile = [
+    ["Nama_Sekolah", "Sekolah Kebangsaan Merbau Pulas"],
+    ["Kod_Sekolah", "KBA5012"],
+    ["Alamat", "Jalan Baling, Kampong Merbau Pulas, 09300 Kuala Ketil, Kedah Darul Aman"],
+    ["Telefon", "04-403 1200"],
+    ["Email", "KBA5012@moe.edu.my"],
+    ["Guru_Besar", "Puan Norhafiza binti Mohamad"],
+    ["Motto", "Berilmu, Beramal, Berbakti"],
+    ["Visi", "Pendidikan Berkualiti Insan Terdidik Negara Sejahtera."],
+    ["Misi", "Melestarikan Sistem Pendidikan Yang Berkualiti Untuk Membangunkan Potensi Individu Bagi Memenuhi Aspirasi Negara."]
+  ];
+  sheet.getRange(2, 1, defaultProfile.length, 2).setValues(defaultProfile);
+}
+
+/**
+ * Semakan Pengesahan Log Masuk Admin Sekolah
+ */
+function verifyAdmin(username, password) {
+  if (username === "adminskmp" && password === "123456") {
+    return {
+      success: true,
+      token: "SKMP_ADMIN_TOKEN_" + new Date().getTime(),
+      user: "Pentadbir SK Merbau Pulas"
+    };
+  } else {
+    return {
+      success: false,
+      message: "Nama pengguna atau kata laluan tidak sah!"
+    };
+  }
+}
+
+/**
+ * Menyimpan Maklum Balas Daripada Pelawat Website
+ */
+function submitFeedback(data) {
+  autoSetupDatabaseSheets();
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(SHEETS_CONFIG.MAKLUM_BALAS.name);
+  
+  var id = "FB-" + new Date().getTime();
+  var tarikh = Utilities.formatDate(new Date(), "Asia/Kuala_Lumpur", "yyyy-MM-dd HH:mm:ss");
+  
+  sheet.appendRow([
+    id,
+    tarikh,
+    data.name || "",
+    data.email || "",
+    data.phone || "",
+    data.category || "Pertanyaan",
+    data.subject || "",
+    data.message || "",
+    "baru",
+    ""
+  ]);
+
+  return { success: true, message: "Maklum balas anda telah berjaya dihantar ke sistem sekolah. Terima kasih!" };
+}
+
+/**
+ * Membaca Semua Data Dari Google Sheet untuk Frontend
+ */
+function getSchoolData() {
+  autoSetupDatabaseSheets();
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  
+  var result = {};
+  for (var key in SHEETS_CONFIG) {
+    var sheetName = SHEETS_CONFIG[key].name;
+    var sheet = ss.getSheetByName(sheetName);
+    if (sheet) {
+      var values = sheet.getDataRange().getValues();
+      var headers = values.shift() || [];
+      result[sheetName] = values.map(function(row) {
+        var obj = {};
+        headers.forEach(function(h, idx) {
+          obj[h] = row[idx];
+        });
+        return obj;
+      });
+    }
+  }
+  return JSON.stringify(result);
+}
+`;
+
+export const INDEX_HTML_SCRIPT = `<!DOCTYPE html>
 <html lang="ms">
 <head>
   <meta charset="UTF-8">
@@ -166,3 +381,4 @@
   </script>
 </body>
 </html>
+`;
